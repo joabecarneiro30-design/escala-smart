@@ -1,4 +1,5 @@
 import { chave } from '../dominio/calculo'
+import { aplicarEscala } from '../dominio/escala'
 import type { DePara, Etapa, FuncaoQQP, Obra, Pessoa } from '../dominio/tipos'
 import { novoId } from './id'
 import type { Aba } from './grade'
@@ -22,7 +23,7 @@ export interface ResultadoImportacao {
 export class ErroPlanilha extends Error {}
 
 type Livro = Aba[]
-const PRINCIPAIS = ['EFETIVO', 'BASE PRECIFICACAO', 'DE-PARA FUNCOES', 'ESCALA', 'PRECIFICACAO', 'RESUMO']
+const PRINCIPAIS = ['EFETIVO', 'BASE PRECIFICACAO', 'DE-PARA FUNCOES', 'ESCALA', 'PRECIFICACAO', 'RESUMO', 'HISTORICO ESCALA']
 const aba = (wb: Livro, nome: string) => wb.find((w) => chave(w.nome) === chave(nome))
 
 function lerEfetivo(wb: Livro, avisos: string[]): Pessoa[] {
@@ -143,7 +144,15 @@ export function lerPlanilha(conteudo: ArrayBuffer, nomeArquivo = ''): ResultadoI
   const folha = aba(wb, 'ESCALA')
   const lida = folha ? lerEscala(folha) : null
   const escala = lida?.linhas.length ? lida : null
-  if (obra && lida) { obra.escala = lida.linhas; obra.cabecalho = lida.cabecalho ?? undefined }
+  if (obra && lida) {
+    // Arquivo gerado pelo sistema: o histórico vem na aba oculta, e a ESCALA visível (que pode ter sido editada) prevalece no dia dela.
+    const antigo = aba(wb, 'HISTÓRICO ESCALA')
+    const historico = antigo ? lerEscala(antigo).linhas : []
+    obra.escala = historico.length && lida.data
+      ? aplicarEscala(historico, lida.linhas, { vigencia: lida.data, encerrarAusentes: true }).escala
+      : lida.linhas
+    obra.cabecalho = lida.cabecalho ?? undefined
+  }
   if (!obra && !efetivo.length && !escala)
     throw new ErroPlanilha('Não achei a aba PRECIFICAÇÃO, a BASE PRECIFICAÇÃO, uma ESCALA com matrículas nem uma lista com as colunas MAT, NOME e FUNÇÃO.')
   const logo = folha ? lerImagem(new Uint8Array(conteudo), (n) => chave(n) === 'ESCALA') : null

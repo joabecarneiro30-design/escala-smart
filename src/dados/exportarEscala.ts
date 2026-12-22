@@ -1,9 +1,10 @@
-import type { Borders, Cell, Workbook } from 'exceljs'
+import type { Borders, Cell, Workbook, Worksheet } from 'exceljs'
 import { ativoNoPeriodo, chave } from '../dominio/calculo'
 import type { CabecalhoEscala, Dados, Dia, LinhaResolvida, Obra } from '../dominio/tipos'
 
 /** Medidas e cores do modelo semanal usado na obra. */
-const AZUL = 'FF2F5496'
+export const ABA_HISTORICO = 'HISTÓRICO ESCALA'
+export const AZUL = 'FF2F5496'
 const CINZA_ESCURO = 'FF757171'
 const CINZA = 'FFD0CECE'
 const LARGURAS = [2.3, 1.9, 1.9, 15.6, 72.1, 58.3, 64.9, 19.6, 15.7, 15.7, 2.7, 2.7, 15.1, 38, 35, 35, 2.6]
@@ -22,15 +23,19 @@ export function cabecalhoPadrao(obra: Obra): CabecalhoEscala {
   return obra.cabecalho ?? { os: obra.escala.find((l) => l.os)?.os ?? '', titulo: obra.nome.toUpperCase(), planejamento: '' }
 }
 
+/** O logotipo tem proporção aproximada de 3,55 para 1. */
+export function porLogo(wb: Workbook, ws: Worksheet, logo: string | undefined, col: number, row: number, largura: number) {
+  const m = logo?.match(/^data:image\/(png|jpeg);base64,/)
+  if (m) ws.addImage(wb.addImage({ base64: logo!, extension: m[1] as 'png' | 'jpeg' }), { tl: { col, row } as never, ext: { width: largura, height: Math.round(largura / 3.55) } })
+}
+
 interface Opcoes {
   dia: Dia
   cabecalho: CabecalhoEscala
-  /** Colunas a mais, fora da área de impressão, para o arquivo completo poder ser importado de volta. */
-  completa?: Map<string, string>
 }
 
 /** Desenha a aba ESCALA no modelo semanal (título, logotipo, faixa azul, equipes mescladas). */
-export function desenharEscala(wb: Workbook, linhas: LinhaResolvida[], logo: string | undefined, { dia, cabecalho: cab, completa }: Opcoes) {
+export function desenharEscala(wb: Workbook, linhas: LinhaResolvida[], logo: string | undefined, { dia, cabecalho: cab }: Opcoes) {
   const ultima = 13 + Math.max(1, linhas.length)
   const fim = ultima + 2
   const ws = wb.addWorksheet('ESCALA', {
@@ -55,10 +60,7 @@ export function desenharEscala(wb: Workbook, linhas: LinhaResolvida[], logo: str
     cab.planejamento && `PLANEJAMENTO: ${cab.planejamento}`,
   ].filter(Boolean).join('\n')
   Object.assign(ws.getCell('C8'), { value: titulo, font: { name: 'Calibri', size: 36, color: { argb: 'FFFFFFFF' } }, fill: fundo(AZUL), alignment: centro })
-  if (logo) {
-    const m = logo.match(/^data:image\/(png|jpeg);base64,/)
-    if (m) ws.addImage(wb.addImage({ base64: logo, extension: m[1] as 'png' | 'jpeg' }), { tl: { col: 2.6, row: 3 } as never, ext: { width: 242, height: 68 } })
-  }
+  porLogo(wb, ws, logo, 2.6, 3, 242)
 
   const titular = (ref: string, valor: string, tamanho = 16) =>
     Object.assign(ws.getCell(ref), { value: valor, font: { name: 'Calibri', size: tamanho, bold: true, color: { argb: 'FFFFFFFF' } }, fill: fundo(AZUL), alignment: centro, border: contorno })
@@ -66,9 +68,6 @@ export function desenharEscala(wb: Workbook, linhas: LinhaResolvida[], logo: str
   ws.mergeCells('I12:J12')
   titular('I12', 'HORÁRIO'); titular('I13', 'INICIO'); titular('J13', 'TERMINO')
   ;[['M', 'OS'], ['N', 'RADAR NEURAL'], ['O', 'DEMANDA'], ['P', 'OBSERVAÇÕES']].forEach(([c, t]) => titular(c + '13', t, 14))
-  if (completa) {
-    ;[['R', 'FUNÇÃO QQP', 50], ['S', 'DE', 14], ['T', 'ATÉ', 14]].forEach(([c, t, w]) => { titular(c + '13', t as string, 14); ws.getColumn(c as string).width = w as number })
-  }
 
   linhas.forEach((r, i) => {
     const l = ws.getRow(14 + i)
@@ -94,13 +93,6 @@ export function desenharEscala(wb: Workbook, linhas: LinhaResolvida[], logo: str
     const demanda = os && (os === cab.os ? `OS ${os} - ${cab.titulo}` : `OS ${os}`)
     ;[[13, os], [14, demanda], [15, demanda]].forEach(([c, v]) => { l.getCell(c as number).value = v || null })
     l.getCell(17).value = 'x'
-    if (completa) {
-      l.getCell(18).value = r.qqpId ? completa.get(r.qqpId) ?? '' : r.situacao
-      ;[[19, r.linha.de], [20, r.linha.ate]].forEach(([c, d]) => {
-        l.getCell(c as number).value = d ? new Date(d + 'T00:00:00Z') : null
-        l.getCell(c as number).numFmt = 'dd/mm/yyyy'
-      })
-    }
   })
   if (linhas.length)
     for (let n = 14; n <= ultima; n++) ws.getCell(`H${n}`).dataValidation = { type: 'list', allowBlank: true, showErrorMessage: false, formulae: ['"ADM,ADM NOITE,INT. DIA,INT. NOITE,A,B,C,D,EXTRA"'] }
@@ -133,11 +125,61 @@ export function desenharEscala(wb: Workbook, linhas: LinhaResolvida[], logo: str
   return ws
 }
 
+/** Lista para a pergunta de nome dos formulários: a coluna FORMS junta matrícula, nome e função. */
+export function desenharFare(wb: Workbook, linhas: LinhaResolvida[]) {
+  const ws = wb.addWorksheet('FARE', { views: [{ state: 'frozen', ySplit: 1 }], pageSetup: { orientation: 'portrait', paperSize: 9, fitToPage: true, fitToWidth: 1, fitToHeight: 0, printTitlesRow: '1:1' } })
+  const vistas = new Set<string>()
+  const pessoas = linhas.filter((r) => r.pessoa && !vistas.has(r.linha.mat) && vistas.add(r.linha.mat)).map((r) => r.pessoa!)
+  const rows = pessoas.map((p, i) => {
+    const n = i + 2
+    return [Number(p.mat), p.nome, p.funcao, { formula: `CONCATENATE(A${n}," - ",B${n}," - ",C${n})`, result: `${p.mat} - ${p.nome} - ${p.funcao}` }]
+  })
+  ws.addTable({
+    name: 'Tabela1', ref: 'A1', headerRow: true, style: { theme: 'TableStyleMedium2', showRowStripes: true },
+    columns: ['MAT', 'NOME', 'FUNÇÃO', 'FORMS'].map((name) => ({ name, filterButton: true })),
+    rows: rows.length ? rows : [['', '', '', '']],
+  })
+  ;[11, 45, 36, 80].forEach((w, i) => {
+    const col = ws.getColumn(i + 1)
+    col.width = w
+    col.alignment = { vertical: 'middle', horizontal: i ? 'left' : 'center' }
+  })
+  for (let c = 1; c <= 4; c++) Object.assign(ws.getRow(1).getCell(c), { alignment: centro, fill: fundo(AZUL), font: { name: 'Calibri', size: 11, bold: true, color: { argb: 'FFFFFFFF' } } })
+  ws.getRow(1).height = 22
+  ws.addConditionalFormatting({
+    ref: `C2:C${Math.max(2, rows.length + 1)}`,
+    rules: ['ENCARREGADO', 'MESTRE', 'LIDER'].map((t, i) => ({
+      type: 'expression' as const, priority: i + 1, formulae: [`ISNUMBER(SEARCH("${t}",C2))`],
+      style: { fill: { type: 'pattern' as const, pattern: 'solid' as const, bgColor: { argb: 'FFFFEB9C' } }, font: { color: { argb: 'FF9C5700' } } },
+    })),
+  })
+  return ws
+}
+
+/** Todas as linhas da escala, com entrada e saída de cada pessoa. Fica oculta. */
+export function desenharHistorico(wb: Workbook, linhas: LinhaResolvida[]) {
+  const ws = wb.addWorksheet(ABA_HISTORICO, { state: 'hidden', views: [{ state: 'frozen', ySplit: 2 }] })
+  ws.getRow(1).values = ['MAT.', 'NOME', 'FUNÇÃO', 'OBSERVAÇÕES', 'LETRA', 'HORÁRIO', '', 'DE', 'ATÉ', 'OS']
+  ws.getRow(2).values = ['', '', '', '', '', 'INICIO', 'TERMINO']
+  ws.getRow(1).font = ws.getRow(2).font = { bold: true }
+  linhas.forEach((r, i) => {
+    const l = ws.getRow(3 + i)
+    const d = (x: string) => (x ? new Date(x + 'T00:00:00Z') : null)
+    l.values = [Number(r.linha.mat), r.pessoa?.nome ?? 'CADASTRAR', r.pessoa?.funcao ?? 'CADASTRAR', r.linha.obs, r.linha.letra, horaExcel(r.linha.entrada), horaExcel(r.linha.saida), d(r.linha.de), d(r.linha.ate), r.linha.os]
+    l.getCell(6).numFmt = l.getCell(7).numFmt = 'h:mm'
+    l.getCell(8).numFmt = l.getCell(9).numFmt = 'dd/mm/yyyy'
+  })
+  ;[10, 42, 34, 30, 12, 10, 10, 12, 12, 12].forEach((w, i) => { ws.getColumn(i + 1).width = w })
+  return ws
+}
+
 /** Arquivo só com a escala do dia, pronto para enviar ou imprimir. */
 export async function gerarEscala(dados: Dados, resolvida: LinhaResolvida[], dia: Dia, cabecalho: CabecalhoEscala): Promise<ArrayBuffer> {
   const { default: ExcelJS } = await import('exceljs')
   const wb = new ExcelJS.Workbook()
-  desenharEscala(wb, escaladosNoDia(resolvida, dia), dados.logo, { dia, cabecalho })
+  const linhas = escaladosNoDia(resolvida, dia)
+  desenharEscala(wb, linhas, dados.logo, { dia, cabecalho })
+  desenharFare(wb, linhas)
   return (await wb.xlsx.writeBuffer()) as ArrayBuffer
 }
 

@@ -1,14 +1,13 @@
-import type { Cell, Worksheet } from 'exceljs'
+import type { Worksheet } from 'exceljs'
 import {
-  calcularMatriz, comparar, indexarEfetivo, resolverEscala, totalizar,
+  calcularMatriz, comparar, indexarEfetivo, resolverEscala,
 } from '../dominio/calculo'
-import { cabecalhoPadrao, desenharEscala } from './exportarEscala'
+import { cabecalhoPadrao, desenharEscala, desenharFare, desenharHistorico, escaladosNoDia } from './exportarEscala'
+import { desenharHistograma } from './exportarHistograma'
 import type { Dados, Obra, Referencia } from '../dominio/tipos'
-import { descreverReferencia, rotuloStatus } from '../dominio/formato'
 
-const COR = { titulo: 'FF0B4F5C', faixa: 'FFE3EAEB', falta: 'FFF8DDD7', completo: 'FFDDEFE2', excede: 'FFFBEBC8' }
+const COR = { titulo: 'FF2F5496' }
 const fundo = (argb: string) => ({ type: 'pattern' as const, pattern: 'solid' as const, fgColor: { argb } })
-const borda = { style: 'thin' as const, color: { argb: 'FFC5CFD1' } }
 
 function titulo(ws: Worksheet, texto: string, sub: string) {
   ws.getCell('A1').value = texto
@@ -25,10 +24,12 @@ function cabecalho(ws: Worksheet, linha: number, rotulos: string[]) {
   })
   ws.getRow(linha).height = 30
 }
-const contornar = (c: Cell) => { c.border = { top: borda, left: borda, bottom: borda, right: borda } }
 const dataExcel = (d: string) => (d ? new Date(d + 'T00:00:00Z') : null)
 
-/** Gera o mesmo conjunto de abas da planilha original, já calculado. */
+/**
+ * Visíveis: ESCALA, HISTOGRAMA QQP e FARE. As demais vão ocultas: servem de memória de cálculo
+ * e permitem importar o arquivo de volta (no Excel: botão direito em uma aba > Reexibir).
+ */
 export async function gerarPlanilha(dados: Dados, obra: Obra, ref: Referencia): Promise<ArrayBuffer> {
   const { default: ExcelJS } = await import('exceljs')
   const wb = new ExcelJS.Workbook()
@@ -40,31 +41,13 @@ export async function gerarPlanilha(dados: Dados, obra: Obra, ref: Referencia): 
 
   const hoje = new Date().toLocaleDateString('sv-SE')
   const dia = ref.tipo === 'dia' ? ref.dia : matriz.dias.includes(hoje) ? hoje : matriz.dias[0] ?? hoje
-  desenharEscala(wb, resolvida, dados.logo, { dia, cabecalho: cabecalhoPadrao(obra), completa: nomeQqp })
+  const escalados = escaladosNoDia(resolvida, dia)
+  desenharEscala(wb, escalados, dados.logo, { dia, cabecalho: cabecalhoPadrao(obra) })
+  desenharHistograma(wb, { dados, obra, ref, comp, matriz, pendencias: resolvida.filter((r) => r.situacao !== 'OK').length })
+  desenharFare(wb, escalados)
+  desenharHistorico(wb, resolvida)
 
-  const h = wb.addWorksheet('HISTOGRAMA QQP', { views: [{ state: 'frozen', ySplit: 4, xSplit: 1 }], pageSetup: { orientation: 'landscape', fitToPage: true, fitToHeight: 0, paperSize: 9 } })
-  titulo(h, 'HISTOGRAMA DE EFETIVO: PRECIFICADO x REAL', `${sub} | ${descreverReferencia(obra, ref)}`)
-  const letras = dados.turnos.map((t) => t.letra)
-  cabecalho(h, 4, ['FUNÇÃO QQP', 'PREVISTO', 'REAL', 'SALDO', 'STATUS', '% ATEND.', ...letras])
-  comp.forEach((c, i) => {
-    const l = h.getRow(5 + i)
-    l.values = [c.funcao.nome, c.previsto, c.real, c.saldo, rotuloStatus(c), c.previsto ? c.real / c.previsto : '-', ...letras.map((x) => c.porLetra[x] ?? 0)]
-    for (let k = 1; k <= 6 + letras.length; k++) contornar(l.getCell(k))
-    l.getCell(6).numFmt = '0%'
-    if (c.status === 'FALTA') l.getCell(5).fill = fundo(COR.falta)
-    if (c.status === 'COMPLETO') l.getCell(5).fill = fundo(COR.completo)
-    if (c.status === 'EXCEDE' || c.status === 'NÃO PREVISTO') l.getCell(5).fill = fundo(COR.excede)
-  })
-  const t = totalizar(comp)
-  const lt = h.getRow(5 + comp.length)
-  lt.values = ['TOTAL', t.previsto, t.real, t.saldo, '', t.atendimento ?? '-', ...letras.map((x) => comp.reduce((s, c) => s + (c.porLetra[x] ?? 0), 0))]
-  lt.font = { bold: true }
-  lt.getCell(6).numFmt = '0%'
-  for (let k = 1; k <= 6 + letras.length; k++) lt.getCell(k).fill = fundo(COR.faixa)
-  h.getColumn(1).width = 58
-  for (let k = 2; k <= 6 + letras.length; k++) h.getColumn(k).width = k === 5 ? 16 : 11
-
-  const d = wb.addWorksheet('HISTOGRAMA DIÁRIO', { views: [{ state: 'frozen', ySplit: 4, xSplit: 2 }] })
+  const d = wb.addWorksheet('HISTOGRAMA DIÁRIO', { state: 'hidden', views: [{ state: 'frozen', ySplit: 4, xSplit: 2 }] })
   titulo(d, 'HISTOGRAMA DIÁRIO: PREVISTO POR FUNÇÃO', sub)
   cabecalho(d, 4, ['FUNÇÃO QQP', 'PICO', ...matriz.dias.map(() => '')])
   matriz.dias.forEach((x, i) => {
@@ -86,7 +69,7 @@ export async function gerarPlanilha(dados: Dados, obra: Obra, ref: Referencia): 
     })
 
   // A base e o de-para vão junto para o arquivo poder ser importado de novo.
-  const b = wb.addWorksheet('BASE PRECIFICAÇÃO', { views: [{ state: 'frozen', ySplit: 5, xSplit: 2 }] })
+  const b = wb.addWorksheet('BASE PRECIFICAÇÃO', { state: 'hidden', views: [{ state: 'frozen', ySplit: 5, xSplit: 2 }] })
   titulo(b, 'BASE DE PRECIFICAÇÃO (quantidade por função e etapa)', `Fonte: ${sub}`)
   cabecalho(b, 3, ['#', 'FUNÇÃO QQP', ...obra.etapas.map((x) => x.nome)])
   b.getRow(4).values = ['', 'Início', ...obra.etapas.map((x) => dataExcel(x.inicio))]
@@ -98,7 +81,7 @@ export async function gerarPlanilha(dados: Dados, obra: Obra, ref: Referencia): 
   obra.funcoes.forEach((f, i) => { b.getRow(6 + i).values = [i + 1, f.nome, ...obra.etapas.map((x) => obra.quantidades[x.id]?.[f.id] ?? 0)] })
   b.getColumn(2).width = 58
 
-  const p = wb.addWorksheet('DE-PARA FUNÇÕES', { views: [{ state: 'frozen', ySplit: 3 }] })
+  const p = wb.addWorksheet('DE-PARA FUNÇÕES', { state: 'hidden', views: [{ state: 'frozen', ySplit: 3 }] })
   titulo(p, 'DE-PARA: FUNÇÃO PLAMONT → FUNÇÃO QQP', sub)
   cabecalho(p, 3, ['FUNÇÃO - PLAMONT', 'FUNÇÃO CT - EVENTUAL', 'ORIGEM'])
   obra.depara.forEach((x, i) => { p.getRow(4 + i).values = [x.funcao, x.qqpId ? nomeQqp.get(x.qqpId)! : '', x.validar ? 'Sugerido: VALIDAR' : ''] })

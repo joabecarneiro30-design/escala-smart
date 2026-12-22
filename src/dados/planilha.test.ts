@@ -17,7 +17,9 @@ it('o que sai em Excel volta igual na importação', async () => {
   expect(obra!.etapas.map(({ id: _, ...e }) => e)).toEqual(o.etapas.map(({ id: _, ...e }) => e))
   o.etapas.forEach((e, i) => o.funcoes.forEach((f) =>
     expect(obra!.quantidades[obra!.etapas[i].id][id.get(f.nome)!] ?? 0).toBe(o.quantidades[e.id][f.id] ?? 0)))
-  expect(obra!.escala.map(({ id: _, ...l }) => l)).toEqual(o.escala.map(({ id: _, ...l }) => l))
+  // Volta com o histórico completo, mesmo a aba visível mostrando só um dia.
+  const limpar = (e: typeof o.escala) => e.map(({ id: _, ...l }) => JSON.stringify(l)).sort()
+  expect(limpar(obra!.escala)).toEqual(limpar(o.escala))
 })
 
 it('arquivo que não é Excel dá um erro claro', () => {
@@ -133,4 +135,16 @@ it('escala nova guarda o histórico de quem entra e de quem sai', () => {
   ])
   expect(aplicarEscala(r.escala, arquivo, { vigencia: '2027-01-10', encerrarAusentes: true })).toMatchObject({ entram: [], saem: [], mudam: [], iguais: 3 })
   expect(aplicarEscala(atual, [], { vigencia: '', encerrarAusentes: false }).escala).toEqual(atual)
+})
+
+it('arquivo exportado mostra só ESCALA, HISTOGRAMA QQP e FARE', async () => {
+  const { default: ExcelJS } = await import('exceljs')
+  const d = dadosDeDemonstracao()
+  const wb = new ExcelJS.Workbook()
+  await wb.xlsx.load(await gerarPlanilha(d, d.obras[0], { tipo: 'dia', dia: '2027-03-20' }))
+  expect(wb.worksheets.filter((w) => w.state === 'visible').map((w) => w.name)).toEqual(['ESCALA', 'HISTOGRAMA QQP', 'FARE'])
+  const fare = wb.getWorksheet('FARE')!
+  expect(fare.getRow(1).values).toEqual([, 'MAT', 'NOME', 'FUNÇÃO', 'FORMS'])
+  const p = d.efetivo[0]
+  expect(fare.getCell('D2').result).toBe(`${p.mat} - ${p.nome} - ${p.funcao}`)
 })

@@ -48,6 +48,10 @@ Na tela **Escala**:
 - **Importar escala** lê a aba `ESCALA` do modelo semanal (matrícula, observação, letra e horário) e a data do título. Antes de gravar, mostra quem entra, quem sai e quem muda. Quem entra ganha primeiro dia e quem sai ganha último dia, então o real dos dias anteriores não muda.
 - **Exportar escala** gera a escala de um dia no mesmo modelo. O logotipo é copiado do arquivo que você importou e fica só no navegador.
 
+## Exportar Excel (Painel)
+
+Abas visíveis: `ESCALA` (do dia comparado, ou de hoje), `HISTOGRAMA QQP` e `FARE` (lista para formulários). `HISTÓRICO ESCALA`, `HISTOGRAMA DIÁRIO`, `BASE PRECIFICAÇÃO` e `DE-PARA FUNÇÕES` vão ocultas; no Excel, clique com o botão direito em uma aba e escolha **Reexibir**.
+
 ## Regras de cálculo
 
 | Item | Regra |

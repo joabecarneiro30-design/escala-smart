@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest'
-import { atualizarObra, mesclarEfetivo } from '../dominio/obra'
+import { zipSync, strToU8 } from 'fflate'
+import { aproveitarDePara, atualizarObra, compararRevisao, mesclarEfetivo, numeroDaObra, sugerirDePara } from '../dominio/obra'
 import { dadosDeDemonstracao } from './demonstracao'
 import { gerarPlanilha } from './exportarPlanilha'
 import { ErroPlanilha, lerPlanilha } from './importarPlanilha'
@@ -35,4 +36,73 @@ it('nova revisão preserva a escala e o de-para já resolvido', async () => {
 it('reimportar o efetivo não desfaz a função conferida', () => {
   const novo = [{ mat: '1', nome: 'A', funcao: 'MONTADOR', divergentes: ['LIDER'] }, { mat: '2', nome: 'B', funcao: 'PINTOR' }]
   expect(mesclarEfetivo([{ mat: '1', nome: 'A', funcao: 'LIDER' }, { mat: '3', nome: 'C', funcao: 'X' }], novo).map((p) => p.funcao)).toEqual(['LIDER', 'X', 'PINTOR'])
+})
+
+/** Monta um .xlsb mínimo, só com os registros que o leitor usa. */
+function xlsb(abas: Record<string, (string | number | null)[][]>): ArrayBuffer {
+  const u32 = (n: number) => [n & 255, (n >> 8) & 255, (n >> 16) & 255, (n >>> 24) & 255]
+  const txt = (t: string) => [...u32(t.length), ...[...t].flatMap((c) => [c.charCodeAt(0) & 255, c.charCodeAt(0) >> 8])]
+  const f64 = (n: number) => [...new Uint8Array(new Float64Array([n]).buffer)]
+  const reg = (tipo: number, corpo: number[]) => {
+    const n = corpo.length
+    return [...(tipo > 127 ? [(tipo & 127) | 128, tipo >> 7] : [tipo]), ...(n > 127 ? [(n & 127) | 128, n >> 7] : [n]), ...corpo]
+  }
+  const nomes = Object.keys(abas)
+  const textos: string[] = []
+  const celula = (v: string | number, c: number) => {
+    const p = [...u32(c), ...u32(0)]
+    if (typeof v === 'string') return reg(7, [...p, ...u32(textos.push(v) - 1)])
+    return Number.isInteger(v) ? reg(2, [...p, ...u32((v << 2) | 2)]) : reg(9, [...p, ...f64(v), 0, 0])
+  }
+  const partes: Record<string, Uint8Array> = {}
+  nomes.forEach((n, i) => {
+    partes[`xl/worksheets/sheet${i + 1}.bin`] = new Uint8Array(abas[n].flatMap((l, r) => [...reg(0, u32(r)), ...l.flatMap((v, c) => (v === null ? [] : celula(v, c)))]))
+  })
+  partes['xl/workbook.bin'] = new Uint8Array(nomes.flatMap((n, i) => reg(156, [...u32(0), ...u32(i + 1), ...txt('rId' + (i + 1)), ...txt(n)])))
+  partes['xl/sharedStrings.bin'] = new Uint8Array(textos.flatMap((t) => reg(19, [0, ...txt(t)])))
+  partes['xl/_rels/workbook.bin.rels'] = strToU8(`<Relationships>${nomes.map((_, i) => `<Relationship Id="rId${i + 1}" Target="worksheets/sheet${i + 1}.bin"/>`).join('')}</Relationships>`)
+  return zipSync(partes).buffer as ArrayBuffer
+}
+const bloco = (nome: string | number, ini: number, fim: number) => ({ nome, datas: ['INICIO', null, ini, 'TERMINO', null, fim, 5] })
+const modelo = (qMontador = 4) => {
+  const b = [bloco('Preparação', 46405, 46414), bloco(0, 46418, 46425), bloco('Itens\n5.1 ', 46415, 46417.5)]
+  const seis = [null, null, null, null, null, null]
+  return xlsb({
+    RESUMO: [[null], [null, 'CT 1234567890 - Nº7 - Obra Exemplo']],
+    EFETIVO: [[1, 'isto não é', 'lista de pessoas']],
+    'PRECIFICAÇÃO': [
+      ['FUNÇÃO ', ...b.flatMap((x) => [x.nome, ...seis])],
+      [null, ...b.flatMap((x) => x.datas)],
+      [null, ...b.flatMap(() => ['QUANT', ...seis])],
+      ['Montador', qMontador, 99, ...seis.slice(1), null, ...seis, 6],
+      ['Auxiliar  de Apoio', 1, 88],
+      ['TOTAL', 5],
+      ['EQUIPAMENTOS'],
+      ['Guindaste', 3],
+    ],
+  })
+}
+
+it('lê a precificação .xlsb: só pessoas, só etapas em uso', () => {
+  const r = lerPlanilha(modelo())
+  const o = r.obra!
+  expect([r.origem, r.efetivo.length, o.nome, o.contrato]).toEqual(['precificacao', 0, 'Nº7 - Obra Exemplo', '1234567890'])
+  expect(o.funcoes.map((f) => f.nome)).toEqual(['Montador', 'Auxiliar de Apoio'])
+  expect(o.etapas.map((e) => [e.nome, e.inicio, e.fim])).toEqual([['Preparação', '2027-01-18', '2027-01-27'], ['Itens 5.1', '2027-01-28', '2027-01-30']])
+  expect(o.etapas.map((e) => o.funcoes.map((f) => o.quantidades[e.id][f.id] ?? 0))).toEqual([[4, 1], [6, 0]])
+})
+
+it('precificação nova aproveita o de-para e sugere cargos de outro nível', () => {
+  const o = lerPlanilha(modelo()).obra!
+  const antiga = { ...lerPlanilha(modelo()).obra!, id: 'x' }
+  antiga.depara = [{ funcao: 'MONTADOR', qqpId: antiga.funcoes[0].id, validar: false }]
+  const r = sugerirDePara(aproveitarDePara(o, antiga), [{ mat: '1', nome: 'A', funcao: 'MONTADOR III' }, { mat: '2', nome: 'B', funcao: 'MEDICO' }])
+  expect(r.id).toBe(o.id)
+  expect(r.depara).toEqual([{ funcao: 'MONTADOR', qqpId: o.funcoes[0].id, validar: false }, { funcao: 'MONTADOR III', qqpId: o.funcoes[0].id, validar: true }])
+})
+
+it('mostra o que muda entre revisões e reconhece o número da obra', () => {
+  const d = compararRevisao(lerPlanilha(modelo(4)).obra!, lerPlanilha(modelo(9)).obra!)
+  expect(d).toEqual({ etapasNovas: [], etapasRemovidas: [], datas: [], quantidades: [{ funcao: 'Montador', etapa: 'Preparação', antes: 4, depois: 9 }] })
+  expect(['Nº81 - Píer', 'N 81 x', 'N82 - Parada', 'Nova obra 5'].map((nome) => numeroDaObra({ nome }))).toEqual(['81', '81', '82', null])
 })

@@ -92,7 +92,7 @@ function Entrada() {
       <div className="entrada-marca"><Marca /></div>
       <div className="entrada-corpo">
         <h1>Quem foi vendido, quem está escalado e quem falta.</h1>
-        <p>Importe a planilha de escala e histograma. O sistema lê a precificação, o de-para, o efetivo e a escala, e monta o comparativo dia a dia.</p>
+        <p>Importe a precificação ou a planilha de escala e histograma. O sistema lê funções, etapas, datas e quantidades e monta o comparativo dia a dia.</p>
         <Importador />
         <p className="entrada-outras">
           <button type="button" className="ligacao" onClick={() => { substituir(dadosDeDemonstracao()); location.hash = 'painel' }}>Conhecer com dados de exemplo</button>

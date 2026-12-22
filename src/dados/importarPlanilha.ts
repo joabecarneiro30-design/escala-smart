@@ -1,13 +1,17 @@
 import { chave } from '../dominio/calculo'
 import type { DePara, Etapa, FuncaoQQP, LinhaEscala, Obra, Pessoa } from '../dominio/tipos'
 import { novoId } from './id'
-import { lerXlsx, type Aba } from './leitorXlsx'
+import type { Aba } from './grade'
+import { lerPasta } from './leitorExcel'
+import { lerPrecificacao } from './lerPrecificacao'
 
 export interface ResultadoImportacao {
   /** null quando a planilha só tem a lista de efetivo. */
   obra: Obra | null
   efetivo: Pessoa[]
   avisos: string[]
+  /** 'precificacao' = modelo de orçamento: traz funções, etapas e quantidades, sem de-para nem escala. */
+  origem: 'planilha' | 'precificacao'
 }
 
 export class ErroPlanilha extends Error {}
@@ -35,7 +39,7 @@ function hora(ws: Aba, l: number, c: number): string {
 const matricula = (t: string) => (/^\d+(\.0+)?$/.test(t) ? String(parseInt(t, 10)) : '')
 
 type Livro = Aba[]
-const PRINCIPAIS = ['EFETIVO', 'BASE PRECIFICACAO', 'DE-PARA FUNCOES', 'ESCALA']
+const PRINCIPAIS = ['EFETIVO', 'BASE PRECIFICACAO', 'DE-PARA FUNCOES', 'ESCALA', 'PRECIFICACAO', 'RESUMO']
 const aba = (wb: Livro, nome: string) => wb.find((w) => chave(w.nome) === chave(nome))
 
 /** Procura o cabeçalho nas primeiras linhas; cada coluna é achada pelo início do texto. */
@@ -173,20 +177,27 @@ function lerEscala(wb: Livro): LinhaEscala[] {
   return linhas
 }
 
-export function lerPlanilha(conteudo: ArrayBuffer): ResultadoImportacao {
+export function lerPlanilha(conteudo: ArrayBuffer, nomeArquivo = ''): ResultadoImportacao {
   let wb: Livro
   try {
     const bytes = new Uint8Array(conteudo)
-    wb = lerXlsx(bytes, (n) => PRINCIPAIS.includes(chave(n))).abas
+    wb = lerPasta(bytes, (n) => PRINCIPAIS.includes(chave(n)))
     // Nenhuma aba conhecida: pode ser uma lista simples de efetivo. Aí olhamos todas.
-    if (!wb.length) wb = lerXlsx(bytes, () => true).abas
+    if (!wb.length) wb = lerPasta(bytes, () => true)
   } catch {
-    throw new ErroPlanilha('Não consegui abrir o arquivo. Ele precisa ser .xlsx e não pode ter senha.')
+    throw new ErroPlanilha('Não consegui abrir o arquivo. Ele precisa ser .xlsb, .xlsx ou .xlsm e não pode ter senha.')
   }
   const avisos: string[] = []
+  const preco = aba(wb, 'PRECIFICAÇÃO')
+  if (preco && !aba(wb, 'BASE PRECIFICAÇÃO')) {
+    // Neste modelo a aba EFETIVO é um quadro de quantidades, não a lista de pessoas.
+    const obra = lerPrecificacao(preco, wb, avisos, nomeArquivo)
+    if (!obra) throw new ErroPlanilha('Achei a aba PRECIFICAÇÃO, mas ela não segue o modelo: faltam a coluna FUNÇÃO, os blocos INICIO/TERMINO/QUANT ou as quantidades.')
+    return { obra, efetivo: [], avisos, origem: 'precificacao' }
+  }
   const efetivo = lerEfetivo(wb, avisos)
   const obra = lerObra(wb, avisos)
   if (!obra && !efetivo.length)
-    throw new ErroPlanilha('Não achei a aba BASE PRECIFICAÇÃO nem uma lista com as colunas MAT, NOME e FUNÇÃO.')
-  return { obra, efetivo, avisos }
+    throw new ErroPlanilha('Não achei a aba PRECIFICAÇÃO, a BASE PRECIFICAÇÃO nem uma lista com as colunas MAT, NOME e FUNÇÃO.')
+  return { obra, efetivo, avisos, origem: 'planilha' }
 }

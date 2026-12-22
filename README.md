@@ -34,6 +34,13 @@ npm test         # testes das regras de cálculo
 npm run build    # gera a pasta dist
 ```
 
+## Importar a precificação
+
+Na tela **Precificação**, clique em **Importar precificação** e escolha o arquivo do orçamento (`.xlsb`, `.xlsx` ou `.xlsm`). O sistema lê a aba `PRECIFICAÇÃO` (blocos com `INICIO`, `TERMINO` e `QUANT` por etapa) e o título em `RESUMO`. Valores em reais não são lidos nem guardados.
+
+- Obra ainda não cadastrada: cria a obra e aproveita o de-para já existente.
+- Revisão de obra cadastrada (mesmo número): mostra o que muda e mantém escala e de-para.
+
 ## Regras de cálculo
 
 | Item | Regra |

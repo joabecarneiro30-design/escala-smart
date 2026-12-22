@@ -1,18 +1,13 @@
 import { strFromU8, unzipSync } from 'fflate'
+import { novaGrade, type Aba, type Valor } from './grade'
+import { lerAbaBinaria, lerNomesBinarios, lerTextosBinarios } from './leitorXlsb'
 
 /**
- * Leitor enxuto de .xlsx: devolve só valores (de fórmula, o resultado salvo pelo Excel).
+ * Leitor enxuto de .xlsx, .xlsm e .xlsb: devolve só valores (de fórmula, o resultado salvo pelo Excel).
  * Existe porque o ExcelJS falha em pastas de trabalho com gráficos, e porque assim
  * só as abas pedidas são descompactadas.
  */
-export type Valor = string | number | null
-
-export interface Aba {
-  nome: string
-  linhas: number
-  colunas: number
-  valor(linha: number, coluna: number): Valor
-}
+export type { Aba, Valor } from './grade'
 
 const ENTIDADES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" }
 const decodificar = (s: string) =>
@@ -33,9 +28,7 @@ function coordenada(ref: string): [number, number] {
 }
 
 function lerAba(nome: string, xml: string, textos: string[]): Aba {
-  const celulas = new Map<number, Map<number, Valor>>()
-  let linhas = 0
-  let colunas = 0
+  const grade = novaGrade(nome)
   let proxL = 0
   let proxC = 0
   for (const m of xml.matchAll(/<row\b([^>]*)>|<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
@@ -57,34 +50,38 @@ function lerAba(nome: string, xml: string, textos: string[]): Aba {
     else if (tipo === 's') v = textos[Number(bruto)] ?? ''
     else if (tipo === 'str' || tipo === 'd') v = decodificar(bruto)
     else v = Number(bruto)
-    if (v === '' || v === null) continue
-    if (!celulas.has(l)) celulas.set(l, new Map())
-    celulas.get(l)!.set(c, v)
-    linhas = Math.max(linhas, l)
-    colunas = Math.max(colunas, c)
+    grade.por(l, c, v)
   }
-  return { nome, linhas, colunas, valor: (l, c) => celulas.get(l)?.get(c) ?? null }
+  return grade.aba
+}
+
+function lerDestinos(rels: string): Map<string, string> {
+  return new Map(
+    [...rels.matchAll(/<Relationship\b([^>]*)>/g)].map((m) => {
+      const alvo = atributo(m[1], 'Target') ?? ''
+      return [atributo(m[1], 'Id') ?? '', alvo.startsWith('/') ? alvo.slice(1) : 'xl/' + alvo] as const
+    }),
+  )
 }
 
 /** `abrir` recebe o nome de uma aba e diz se ela interessa. */
-export function lerXlsx(conteudo: Uint8Array, abrir: (nome: string) => boolean): { nomes: string[]; abas: Aba[] } {
+export function lerPasta(conteudo: Uint8Array, abrir: (nome: string) => boolean): Aba[] {
   const semPrefixo = (b: Uint8Array | undefined) => (b ? strFromU8(b).replace(/<(\/?)[A-Za-z]\w*:/g, '<$1') : '')
-  const indice = unzipSync(conteudo, { filter: (f) => /^xl\/(workbook\.xml|_rels\/workbook\.xml\.rels|sharedStrings\.xml)$/.test(f.name) })
+  const indice = unzipSync(conteudo, { filter: (f) => /^xl\/(workbook\.(xml|bin)|_rels\/workbook\.(xml|bin)\.rels|sharedStrings\.(xml|bin))$/.test(f.name) })
+  const binario = indice['xl/workbook.bin']
   const livro = semPrefixo(indice['xl/workbook.xml'])
-  if (!livro) throw new Error('Não é um arquivo .xlsx')
-  const destinos = new Map(
-    [...semPrefixo(indice['xl/_rels/workbook.xml.rels']).matchAll(/<Relationship\b([^>]*)>/g)].map((m) => {
-      const alvo = atributo(m[1], 'Target') ?? ''
-      return [atributo(m[1], 'Id'), alvo.startsWith('/') ? alvo.slice(1) : 'xl/' + alvo] as const
-    }),
-  )
-  const todas = [...livro.matchAll(/<sheet\b([^>]*)>/g)].map((m) => ({
-    nome: atributo(m[1], 'name') ?? '',
-    arquivo: destinos.get(atributo(m[1], '\\w+:id')) ?? '',
-  }))
-  const escolhidas = todas.filter((a) => abrir(a.nome))
+  if (!livro && !binario) throw new Error('Não é uma pasta de trabalho do Excel')
+  const destinos = lerDestinos(semPrefixo(indice[binario ? 'xl/_rels/workbook.bin.rels' : 'xl/_rels/workbook.xml.rels']))
+  const todas = binario
+    ? lerNomesBinarios(binario)
+    : [...livro.matchAll(/<sheet\b([^>]*)>/g)].map((m) => ({ nome: atributo(m[1], 'name') ?? '', rel: atributo(m[1], '\\w+:id') ?? '' }))
+  const escolhidas = todas.filter((a) => abrir(a.nome)).map((a) => ({ nome: a.nome, arquivo: destinos.get(a.rel) ?? '' }))
   const arquivos = new Set(escolhidas.map((a) => a.arquivo))
-  const xmls = unzipSync(conteudo, { filter: (f) => arquivos.has(f.name) })
+  const partes = unzipSync(conteudo, { filter: (f) => arquivos.has(f.name) })
+  if (binario) {
+    const textos = lerTextosBinarios(indice['xl/sharedStrings.bin'])
+    return escolhidas.map((a) => lerAbaBinaria(a.nome, partes[a.arquivo], textos))
+  }
   const textos = [...semPrefixo(indice['xl/sharedStrings.xml']).matchAll(/<si\b[^>]*?(?:\/>|>([\s\S]*?)<\/si>)/g)].map((m) => juntarTextos(m[1] ?? ''))
-  return { nomes: todas.map((a) => a.nome), abas: escolhidas.map((a) => lerAba(a.nome, semPrefixo(xmls[a.arquivo]), textos)) }
+  return escolhidas.map((a) => lerAba(a.nome, semPrefixo(partes[a.arquivo]), textos))
 }

@@ -1,6 +1,7 @@
 import { Plus, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { Busca, Cabecalho, Campo, Filtros, Vazio } from '../componentes/base'
+import { Importador } from '../componentes/Importador'
 import { novoId } from '../dados/id'
 import { chave, somarDias, totalEtapa } from '../dominio/calculo'
 import { numero } from '../dominio/formato'
@@ -33,14 +34,15 @@ export function Precificacao() {
     <>
       <Cabecalho titulo="Precificação" apoio="Quantas pessoas de cada função foram vendidas em cada etapa. Etapas que se cruzam no calendário são somadas no dia.">
         <button type="button" className="botao" onClick={novaFuncao}><Plus size={17} />Criar função</button>
-        <button type="button" className="botao principal" onClick={novaEtapa}><Plus size={17} />Criar etapa</button>
+        <button type="button" className="botao" onClick={novaEtapa}><Plus size={17} />Criar etapa</button>
+        <Importador forma="botao" />
       </Cabecalho>
       <section className="folha">
         <div className="barra">
           <Busca valor={busca} aoMudar={setBusca} rotulo="Buscar ou nomear nova função" />
           <Filtros rotulo="Filtrar funções" valor={filtro} aoMudar={setFiltro} opcoes={[{ id: 'uso', nome: 'Com quantidade', n: obra.funcoes.filter((f) => usada(f.id)).length }, { id: 'todas', nome: 'Todas', n: obra.funcoes.length }]} />
         </div>
-        {!obra.etapas.length && !obra.funcoes.length ? <Vazio titulo="Nenhuma etapa nem função."><p>Importe a planilha de precificação em Dados, ou crie a primeira etapa aqui.</p></Vazio> : (
+        {!obra.etapas.length && !obra.funcoes.length ? <Vazio titulo="Nenhuma etapa nem função."><p>Importe o arquivo de precificação (.xlsb) que o sistema preenche funções, etapas, datas e quantidades. Ou crie a primeira etapa à mão.</p></Vazio> : (
           <div className="rolagem alta"><table className="edicao preco">
             <thead>
               <tr><th className="fixa">Função QQP</th>{obra.etapas.map((e) => (

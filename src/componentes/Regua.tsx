@@ -1,4 +1,5 @@
 import { useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
+import { etapasDe } from '../dominio/calculo'
 import { useLoja, useObra } from '../estado/loja'
 import { dataLonga, diaDaSemana, dataCurta, numero } from '../dominio/formato'
 
@@ -10,8 +11,8 @@ export function Regua() {
   const [sobre, setSobre] = useState<number | null>(null)
   const { dias, totalPrevisto, totalReal } = matriz
   const maximo = Math.max(1, ...totalPrevisto, ...totalReal)
-  const etapa = ref.tipo === 'etapa' ? obra.etapas.find((e) => e.id === ref.etapaId) : undefined
-  const marcado = (d: string) => (ref.tipo === 'dia' ? ref.dia === d : etapa ? etapa.inicio <= d && d <= etapa.fim : false)
+  const etapas = ref.tipo === 'etapas' ? etapasDe(obra, ref.etapaIds) : []
+  const marcado = (d: string) => (ref.tipo === 'dia' ? ref.dia === d : etapas.some((e) => e.inicio <= d && d <= e.fim))
 
   const indice = (e: PointerEvent) => {
     const r = area.current!.getBoundingClientRect()
@@ -19,7 +20,7 @@ export function Regua() {
   }
   const escolher = (i: number) => definirRef({ tipo: 'dia', dia: dias[Math.min(dias.length - 1, Math.max(0, i))] })
   const pico = totalPrevisto.indexOf(Math.max(...totalPrevisto))
-  const iAtual = ref.tipo === 'dia' ? dias.indexOf(ref.dia) : etapa ? Math.max(0, dias.indexOf(etapa.inicio)) : pico
+  const iAtual = ref.tipo === 'dia' ? dias.indexOf(ref.dia) : etapas.length ? Math.max(0, dias.findIndex(marcado)) : pico
   const tecla = (e: KeyboardEvent) => {
     const passo = { ArrowRight: 1, ArrowLeft: -1, PageDown: 7, PageUp: -7 }[e.key]
     if (passo) { e.preventDefault(); escolher(iAtual + passo) }

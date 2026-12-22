@@ -136,10 +136,13 @@ export function ProvedorObra({ obra, children }: { obra: Obra; children: ReactNo
   const efetivo = useMemo(() => indexarEfetivo(dados.efetivo), [dados.efetivo])
   const resolvida = useMemo(() => resolverEscala(obra, efetivo), [obra, efetivo])
   const matriz = useMemo(() => calcularMatriz(obra, resolvida), [obra, resolvida])
-  // Se a etapa foi excluída ou o dia saiu do contrato, volta para o pico.
-  const existe = escolhida.tipo === 'pico' ||
-    (escolhida.tipo === 'etapa' ? obra.etapas.some((e) => e.id === escolhida.etapaId) : matriz.dias.includes(escolhida.dia))
-  const ref: Referencia = existe ? escolhida : { tipo: 'pico' }
+  // Etapa excluída sai da seleção; sem nenhuma, ou com o dia fora do contrato, volta para o pico.
+  const ref = useMemo<Referencia>(() => {
+    if (escolhida.tipo === 'dia') return matriz.dias.includes(escolhida.dia) ? escolhida : { tipo: 'pico' }
+    if (escolhida.tipo === 'pico') return escolhida
+    const etapaIds = escolhida.etapaIds.filter((id) => obra.etapas.some((e) => e.id === id))
+    return etapaIds.length ? { tipo: 'etapas', etapaIds } : { tipo: 'pico' }
+  }, [escolhida, obra.etapas, matriz.dias])
   const alterarObra = useCallback<ObraCalculada['alterarObra']>(
     (receita, mensagem) => alterar((d) => { const o = d.obras.find((x) => x.id === obra.id); if (o) receita(o, d) }, mensagem),
     [alterar, obra.id],

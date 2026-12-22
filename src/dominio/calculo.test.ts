@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  calcularMatriz, chave, comparar, extrairMatriculas, indexarEfetivo, resolverEscala, totalizar,
+  calcularMatriz, chave, comparar, etapasSimultaneas, previstoNasEtapas, extrairMatriculas, indexarEfetivo, resolverEscala, totalizar,
 } from './calculo'
 import type { LinhaEscala, Obra } from './tipos'
 
@@ -57,8 +57,19 @@ describe('previsto', () => {
   it('compara por pico, etapa e dia', () => {
     const { o, r, m } = rodar([linha('1'), linha('2', { de: '2027-01-04' })])
     expect(comparar(o, r, m, { tipo: 'pico' }).map((c) => [c.previsto, c.real, c.status])).toEqual([[3, 1, 'FALTA'], [3, 1, 'FALTA']])
-    expect(comparar(o, r, m, { tipo: 'etapa', etapaId: 'e1' }).map((c) => [c.previsto, c.real])).toEqual([[2, 1], [0, 0]])
+    expect(comparar(o, r, m, { tipo: 'etapas', etapaIds: ['e1'] }).map((c) => [c.previsto, c.real])).toEqual([[2, 1], [0, 0]])
     expect(comparar(o, r, m, { tipo: 'dia', dia: '2027-01-05' }).map((c) => c.status)).toEqual(['COMPLETO', 'FALTA'])
+  })
+  it('soma etapas que coincidem e não conta duas vezes as que não coincidem', () => {
+    const { o } = rodar([])
+    o.etapas.push({ id: 'e4', nome: 'Depois', inicio: '2027-01-10', fim: '2027-01-12' })
+    o.quantidades.e4 = { mec: 2, sol: 1 }
+    const previsto = (ids: string[]) => o.funcoes.map((f) => previstoNasEtapas(o, ids, f.id))
+    expect(previsto(['e1', 'e2'])).toEqual([3, 3]) // dia 03/01 em comum
+    expect(previsto(['e1', 'e4'])).toEqual([2, 1]) // sem dia em comum
+    expect(previsto(['e1', 'e2', 'e4'])).toEqual([3, 3])
+    expect(etapasSimultaneas(o, ['e1']).map((e) => e.id)).toEqual(['e2'])
+    expect(etapasSimultaneas(o, ['e4'])).toEqual([])
   })
   it('excesso em uma função não esconde a falta em outra', () => {
     const base = { funcao: { id: 'x', nome: 'x' }, porLetra: {}, status: 'FALTA' as const }

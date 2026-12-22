@@ -70,8 +70,9 @@ export function desenharHistograma(wb: Workbook, { dados, obra, ref, comp, matri
   porLogo(wb, ws, dados.logo, 1.15, 1.2, 190)
   ws.getRow(4).height = 30
   pintar(`B4:${Z}4`, [obra.nome, obra.contrato && `CT ${obra.contrato}`].filter(Boolean).join('  |  '), { font: fonte(16, true, 'FFFFFFFF'), fill: fundo(AZUL) })
-  ws.getRow(5).height = 24
-  pintar(`B5:${Z}5`, `Comparação: ${descreverReferencia(obra, ref)}`, { font: fonte(13, true, AZUL_ESCURO), fill: fundo(AZUL_CLARO) })
+  const comparacao = `Comparação: ${descreverReferencia(obra, ref)}`
+  ws.getRow(5).height = 24 * Math.ceil(comparacao.length / 120)
+  pintar(`B5:${Z}5`, comparacao, { font: fonte(13, true, AZUL_ESCURO), fill: fundo(AZUL_CLARO) })
   ws.getRow(6).height = 8
 
   // Cartões: o número grande é o que se lê primeiro.
@@ -159,6 +160,7 @@ export function desenharHistograma(wb: Workbook, { dados, obra, ref, comp, matri
   ws.getRow(lt + 1).height = 20
   const notas = [
     ref.tipo === 'pico' && t.previsto !== pico && `O previsto soma o pico de cada função, que pode cair em dias diferentes; o maior dia tem ${numero(pico)}.`,
+    ref.tipo === 'etapas' && ref.etapaIds.length > 1 && 'Etapas que coincidem no calendário são somadas; entre as que não coincidem, vale o maior dia.',
     omitidas > 0 && `${omitidas} funções sem previsão e sem pessoal não aparecem.`,
   ].filter(Boolean).join(' ')
   pintar(`B${lt + 1}:${Z}${lt + 1}`, notas, { font: { ...fonte(10, false, 'FF5B6880'), italic: true } })

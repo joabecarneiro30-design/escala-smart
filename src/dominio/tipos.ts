@@ -65,10 +65,10 @@ export interface LinhaResolvida {
   situacao: Situacao
 }
 
-/** O que está sendo comparado: o pico do contrato, uma etapa ou um dia. */
+/** O que está sendo comparado: o pico do contrato, uma ou mais etapas, ou um dia. */
 export type Referencia =
   | { tipo: 'pico' }
-  | { tipo: 'etapa'; etapaId: string }
+  | { tipo: 'etapas'; etapaIds: string[] }
   | { tipo: 'dia'; dia: Dia }
 
 export type StatusFuncao = 'FALTA' | 'EXCEDE' | 'COMPLETO' | 'NÃO PREVISTO' | 'SEM USO'

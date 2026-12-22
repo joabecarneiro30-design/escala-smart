@@ -2,11 +2,12 @@ import { Download, Plus, Printer } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { baixar, Busca, Cabecalho, Filtros, Janela, Selo, Vazio } from '../componentes/base'
 import { Regua } from '../componentes/Regua'
+import { SeletorReferencia } from '../componentes/SeletorReferencia'
 import { novoId } from '../dados/id'
 import { gerarPlanilha } from '../dados/exportarPlanilha'
-import { chave, comparar, indexarDePara, linhasNaReferencia, totalizar } from '../dominio/calculo'
-import { dataCurta, dataLonga, descreverReferencia, numero, plural, porcento, rotuloStatus } from '../dominio/formato'
-import type { Comparacao, Referencia } from '../dominio/tipos'
+import { chave, comparar, indexarDePara, linhasNaReferencia, totalEtapa, totalizar } from '../dominio/calculo'
+import { dataLonga, descreverReferencia, numero, plural, porcento, resumirReferencia, rotuloStatus } from '../dominio/formato'
+import type { Comparacao } from '../dominio/tipos'
 import { useLoja, useObra } from '../estado/loja'
 
 type Filtro = 'previstas' | 'falta' | 'completo' | 'excede' | 'todas'
@@ -19,7 +20,7 @@ const passa: Record<Filtro, (c: Comparacao) => boolean> = {
 }
 
 export function Painel() {
-  const { dados, definirRef, avisar } = useLoja()
+  const { dados, avisar } = useLoja()
   const { obra, resolvida, matriz, ref } = useObra()
   const [filtro, setFiltro] = useState<Filtro>('previstas')
   const [busca, setBusca] = useState('')
@@ -31,6 +32,7 @@ export function Painel() {
   const visiveis = comp.filter((c) => passa[filtro](c) && chave(c.funcao.nome).includes(chave(busca)))
   const letras = [...new Set([...dados.turnos.map((x) => x.letra), ...obra.escala.map((l) => l.letra)])].filter((l) => comp.some((c) => c.porLetra[l]))
   const teto = Math.max(1, ...visiveis.map((c) => Math.max(c.previsto, c.real)))
+  const somaEtapas = ref.tipo === 'etapas' ? ref.etapaIds.reduce((x, id) => x + totalEtapa(obra, id), 0) : 0
   const picoDiario = Math.max(0, ...matriz.totalPrevisto)
 
   const exportar = async () => {
@@ -57,7 +59,7 @@ export function Painel() {
         </div>
         <div className="faixa-corpo">
           <div className="leitura">
-            <SeletorReferencia valor={ref} aoMudar={definirRef} />
+            <SeletorReferencia />
             <p className="placar"><strong>{numero(t.real)}</strong> de {numero(t.previsto)} previstos</p>
             <p className="placar-apoio">
               {t.vagas > 0 ? <>{t.vagas === 1 ? 'Falta' : 'Faltam'} <b>{plural(t.vagas, 'pessoa', 'pessoas')}</b> em {plural(comVaga, 'função', 'funções')}.</> : 'Nenhuma vaga em aberto.'}
@@ -65,6 +67,9 @@ export function Painel() {
             </p>
             {ref.tipo === 'pico' && t.previsto !== picoDiario && (
               <p className="placar-nota">Soma do pico de cada função. O maior dia do contrato tem {numero(picoDiario)}.</p>
+            )}
+            {ref.tipo === 'etapas' && somaEtapas > t.previsto && (
+              <p className="placar-nota">Etapas que coincidem são somadas. Entre as que não coincidem, vale o maior dia, para não contar a mesma vaga duas vezes.</p>
             )}
           </div>
           <Regua />
@@ -77,7 +82,7 @@ export function Painel() {
 
       <section className="folha">
         <div className="barra">
-          <h2>Funções <span className="suave">{descreverReferencia(obra, ref)}</span></h2>
+          <h2>Funções <span className="suave">{ref.tipo === 'dia' ? descreverReferencia(obra, ref) : resumirReferencia(obra, ref)}</span></h2>
           <Busca valor={busca} aoMudar={setBusca} rotulo="Buscar função" />
           <Filtros rotulo="Filtrar funções" valor={filtro} aoMudar={setFiltro} opcoes={[
             { id: 'previstas', nome: 'Em uso', n: comp.filter(passa.previstas).length },
@@ -112,31 +117,6 @@ export function Painel() {
       </section>
       {aberta && <DetalheFuncao comparacao={comp.find((c) => c.funcao.id === aberta)!} aoFechar={() => setAberta(null)} />}
     </>
-  )
-}
-
-function SeletorReferencia({ valor, aoMudar }: { valor: Referencia; aoMudar: (r: Referencia) => void }) {
-  const { obra, matriz } = useObra()
-  const v = valor.tipo === 'pico' ? 'pico' : valor.tipo === 'etapa' ? valor.etapaId : 'dia'
-  return (
-    <div className="referencia">
-      <label>Comparar com
-        <select value={v} onChange={(e) => {
-          const x = e.target.value
-          const hoje = new Date().toLocaleDateString('sv-SE')
-          aoMudar(x === 'pico' ? { tipo: 'pico' } : x === 'dia' ? { tipo: 'dia', dia: matriz.dias.includes(hoje) ? hoje : matriz.dias[0] } : { tipo: 'etapa', etapaId: x })
-        }}>
-          <option value="pico">Pico do contrato</option>
-          <option value="dia">Um dia específico</option>
-          <optgroup label="Etapas">{obra.etapas.map((e) => <option key={e.id} value={e.id}>{e.nome} ({dataCurta(e.inicio)} a {dataCurta(e.fim)})</option>)}</optgroup>
-        </select>
-      </label>
-      {valor.tipo === 'dia' && (
-        <label>Dia
-          <input type="date" value={valor.dia} min={matriz.dias[0]} max={matriz.dias.at(-1)} onChange={(e) => matriz.dias.includes(e.target.value) && aoMudar({ tipo: 'dia', dia: e.target.value })} />
-        </label>
-      )}
-    </div>
   )
 }
 

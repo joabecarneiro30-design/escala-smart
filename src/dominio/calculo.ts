@@ -61,6 +61,26 @@ const qtd = (obra: Obra, etapaId: string, funcaoId: string) => obra.quantidades[
 export const totalEtapa = (obra: Obra, etapaId: string) =>
   obra.funcoes.reduce((s, f) => s + qtd(obra, etapaId, f.id), 0)
 
+export const etapasDe = (obra: Obra, ids: string[]) => obra.etapas.filter((e) => ids.includes(e.id))
+
+/** Etapas ainda não escolhidas que cruzam o calendário de alguma das escolhidas. */
+export function etapasSimultaneas(obra: Obra, ids: string[]): Etapa[] {
+  const escolhidas = etapasDe(obra, ids).filter((e) => e.inicio && e.fim)
+  return obra.etapas.filter((e) => !ids.includes(e.id) && e.inicio && e.fim && totalEtapa(obra, e.id) > 0 &&
+    escolhidas.some((x) => x.inicio <= e.fim && e.inicio <= x.fim))
+}
+
+/**
+ * Previsto de um conjunto de etapas: soma as que acontecem juntas e, entre as que não
+ * coincidem, fica com o maior dia. Assim a mesma equipe não é contada duas vezes.
+ * O maior valor sempre ocorre no início de alguma delas, então basta olhar esses dias.
+ */
+export function previstoNasEtapas(obra: Obra, ids: string[], funcaoId: string): number {
+  const etapas = etapasDe(obra, ids)
+  return Math.max(0, ...etapas.map((a) =>
+    etapas.reduce((s, b) => (a === b || (a.inicio && b.inicio <= a.inicio && a.inicio <= b.fim) ? s + qtd(obra, b.id, funcaoId) : s), 0)))
+}
+
 /** Soma das etapas ativas no dia (SOMARPRODUTO da aba HISTOGRAMA DIÁRIO). */
 export const previstoNoDia = (obra: Obra, funcaoId: string, dia: Dia) =>
   obra.etapas.reduce((s, e) => (e.inicio <= dia && dia <= e.fim ? s + qtd(obra, e.id, funcaoId) : s), 0)
@@ -110,9 +130,9 @@ export function statusDe(previsto: number, real: number): StatusFuncao {
 export function linhasNaReferencia(obra: Obra, resolvida: LinhaResolvida[], ref: Referencia): LinhaResolvida[] {
   let filtro = (_: LinhaResolvida) => true
   if (ref.tipo === 'dia') filtro = (r) => ativoNoPeriodo(r.linha, ref.dia, ref.dia)
-  if (ref.tipo === 'etapa') {
-    const e = obra.etapas.find((x) => x.id === ref.etapaId)
-    if (e) filtro = (r) => ativoNoPeriodo(r.linha, e.inicio, e.fim)
+  if (ref.tipo === 'etapas') {
+    const etapas = etapasDe(obra, ref.etapaIds)
+    filtro = (r) => etapas.some((e) => ativoNoPeriodo(r.linha, e.inicio, e.fim))
   }
   // Quem saiu e voltou tem duas linhas válidas, mas é uma pessoa só.
   const contadas = new Set<string>()
@@ -133,7 +153,7 @@ export function comparar(
     for (const r of daFuncao) porLetra[r.linha.letra] = (porLetra[r.linha.letra] ?? 0) + 1
     const previsto =
       ref.tipo === 'pico' ? Math.max(0, ...matriz.previsto[funcao.id])
-      : ref.tipo === 'etapa' ? qtd(obra, ref.etapaId, funcao.id)
+      : ref.tipo === 'etapas' ? previstoNasEtapas(obra, ref.etapaIds, funcao.id)
       : previstoNoDia(obra, funcao.id, ref.dia)
     const real = daFuncao.length
     return { funcao, previsto, real, saldo: real - previsto, status: statusDe(previsto, real), porLetra }

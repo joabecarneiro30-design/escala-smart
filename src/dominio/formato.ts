@@ -1,4 +1,4 @@
-import type { Comparacao, Dia, Obra, Referencia } from './tipos'
+import type { Comparacao, Dia, Etapa, Obra, Referencia } from './tipos'
 
 export const numero = (n: number) => n.toLocaleString('pt-BR')
 export const porcento = (n: number | null) => (n === null ? '–' : (n * 100).toLocaleString('pt-BR', { maximumFractionDigits: 0 }) + '%')
@@ -12,8 +12,21 @@ export const plural = (n: number, um: string, varios: string) => `${numero(n)} $
 export function descreverReferencia(obra: Obra, ref: Referencia): string {
   if (ref.tipo === 'pico') return 'Pico do contrato'
   if (ref.tipo === 'dia') return `${diaDaSemana(ref.dia)}, ${dataLonga(ref.dia)}`
-  const e = obra.etapas.find((x) => x.id === ref.etapaId)
-  return e ? `${e.nome} (${dataLonga(e.inicio)} a ${dataLonga(e.fim)})` : 'Etapa'
+  const etapas = obra.etapas.filter((e) => ref.etapaIds.includes(e.id))
+  const { inicio, fim } = limites(etapas)
+  return `${etapas.map((e) => e.nome).join(' + ')} (${dataLonga(inicio)} a ${dataLonga(fim)})`
+}
+
+function limites(etapas: Etapa[]) {
+  return { inicio: etapas.map((e) => e.inicio).filter(Boolean).sort()[0] ?? '', fim: etapas.map((e) => e.fim).filter(Boolean).sort().at(-1) ?? '' }
+}
+
+/** Versão curta, para botão e títulos: várias etapas viram uma contagem. */
+export function resumirReferencia(obra: Obra, ref: Referencia): string {
+  if (ref.tipo === 'dia') return 'Um dia específico'
+  if (ref.tipo === 'pico' || ref.etapaIds.length < 2) return descreverReferencia(obra, ref)
+  const { inicio, fim } = limites(obra.etapas.filter((e) => ref.etapaIds.includes(e.id)))
+  return `${ref.etapaIds.length} etapas (${dataCurta(inicio)} a ${dataCurta(fim)})`
 }
 
 export function rotuloStatus(c: Comparacao): string {

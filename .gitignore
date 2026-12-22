@@ -1,0 +1,10 @@
+node_modules/
+dist/
+dist-unico/
+
+# Dados da empresa nunca vão para o repositório
+*.xlsx
+*.xls
+*.xlsm
+*.csv
+backup-*.json

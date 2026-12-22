@@ -87,6 +87,9 @@ main { min-width: 0; padding-bottom: 4rem; }
 .bloco > * { max-width: 100%; } .bloco > .rolagem, .bloco > .barra, .bloco > .detalhe summary { cursor: pointer; font-weight: 600; } .detalhe .rolagem { margin-top: .5rem; max-height: 300px; } .detalhe td { white-space: normal; }
 .mudancas { background: var(--papel-2); border-radius: 5px; padding: .75rem 1rem; display: grid; gap: .4rem; } .mudancas h3 { margin: 0; }
 .opcoes select { flex: 1; min-width: 0; } .opcoes p { max-width: none; }
+.opcoes .par { display: grid; grid-template-columns: 8.5rem minmax(0, 1fr); } .opcoes input[type='date'] { max-width: 180px; }
+.opcoes.destaque { background: var(--excede-f); border-radius: 5px; padding: .75rem 1rem; } .opcoes.destaque legend { float: left; width: 100%; }
+.colunas { columns: 2 220px; padding: .4rem 0 .4rem 1rem; font-size: .9375rem; } .colunas li { break-inside: avoid; }
 .soltar { width: 100%; }
 .barra { display: flex; flex-wrap: wrap; gap: .75rem; align-items: center; padding: .85rem 1rem; }
 .barra h2 { margin-right: auto; }

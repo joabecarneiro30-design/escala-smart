@@ -41,6 +41,13 @@ Na tela **Precificação**, clique em **Importar precificação** e escolha o ar
 - Obra ainda não cadastrada: cria a obra e aproveita o de-para já existente.
 - Revisão de obra cadastrada (mesmo número): mostra o que muda e mantém escala e de-para.
 
+## Importar e exportar a escala semanal
+
+Na tela **Escala**:
+
+- **Importar escala** lê a aba `ESCALA` do modelo semanal (matrícula, observação, letra e horário) e a data do título. Antes de gravar, mostra quem entra, quem sai e quem muda. Quem entra ganha primeiro dia e quem sai ganha último dia, então o real dos dias anteriores não muda.
+- **Exportar escala** gera a escala de um dia no mesmo modelo. O logotipo é copiado do arquivo que você importou e fica só no navegador.
+
 ## Regras de cálculo
 
 | Item | Regra |

@@ -1,13 +1,15 @@
-import { Plus, Trash2 } from 'lucide-react'
+import { Download, Plus, Trash2 } from 'lucide-react'
 import { memo, useCallback, useMemo, useState } from 'react'
 import { Busca, Cabecalho, Campo, Filtros, Janela, Selo, Vazio } from '../componentes/base'
+import { ExportarEscala } from '../componentes/EscalaArquivo'
+import { Importador } from '../componentes/Importador'
 import { novoId } from '../dados/id'
-import { chave, extrairMatriculas } from '../dominio/calculo'
+import { ativoNoPeriodo, chave, extrairMatriculas } from '../dominio/calculo'
 import { numero, plural } from '../dominio/formato'
 import type { LinhaEscala, LinhaResolvida, Turno } from '../dominio/tipos'
 import { useLoja, useObra } from '../estado/loja'
 
-type Filtro = 'todas' | 'pendencias'
+type Filtro = 'todas' | 'hoje' | 'pendencias'
 type Mudanca = Partial<Omit<LinhaEscala, 'id'>>
 const ORIENTACAO = {
   'NÃO CADASTRADO': 'Matrícula não existe no Efetivo',
@@ -20,16 +22,18 @@ export function Escala({ parametro }: { parametro: string }) {
   const { obra, resolvida, alterarObra } = useObra()
   const [busca, setBusca] = useState('')
   const [adicionando, setAdicionando] = useState(false)
+  const [exportando, setExportando] = useState(false)
   const [marcadas, setMarcadas] = useState<Set<string>>(new Set())
   const [lote, setLote] = useState<Mudanca>({})
-  const filtro: Filtro = parametro === 'pendencias' ? 'pendencias' : 'todas'
+  const filtro: Filtro = parametro === 'pendencias' || parametro === 'hoje' ? parametro : 'todas'
+  const hoje = new Date().toLocaleDateString('sv-SE')
   const nomes = useMemo(() => new Map(obra.funcoes.map((f) => [f.id, f.nome])), [obra.funcoes])
   const pendencias = resolvida.filter((r) => r.situacao !== 'OK').length
   const visiveis = useMemo(() => {
     const b = chave(busca)
-    return resolvida.filter((r) => (filtro === 'todas' || r.situacao !== 'OK') &&
+    return resolvida.filter((r) => (filtro === 'todas' || (filtro === 'hoje' ? ativoNoPeriodo(r.linha, hoje, hoje) : r.situacao !== 'OK')) &&
       (!b || chave([r.linha.mat, r.pessoa?.nome, r.pessoa?.funcao, r.qqpId && nomes.get(r.qqpId), r.linha.letra, r.linha.os, r.linha.obs].join(' ')).includes(b)))
-  }, [resolvida, filtro, busca, nomes])
+  }, [resolvida, filtro, busca, nomes, hoje])
   // Só age sobre o que está marcado E visível: nunca altera linha escondida por filtro.
   const alvo = visiveis.filter((r) => marcadas.has(r.linha.id)).map((r) => r.linha.id)
 
@@ -48,13 +52,15 @@ export function Escala({ parametro }: { parametro: string }) {
   return (
     <>
       <Cabecalho titulo="Escala" apoio={`${numero(resolvida.length)} linhas, ${numero(resolvida.length - pendencias)} contando no histograma.`}>
+        <Importador botao="escala" />
+        <button type="button" className="botao" disabled={!resolvida.length} onClick={() => setExportando(true)}><Download size={17} />Exportar escala</button>
         <button type="button" className="botao principal" onClick={() => setAdicionando(true)}><Plus size={17} />Adicionar pessoas</button>
       </Cabecalho>
       <section className="folha">
         <div className="barra">
           <Busca valor={busca} aoMudar={setBusca} rotulo="Buscar matrícula, nome, função, letra ou OS" />
           <Filtros<Filtro> rotulo="Filtrar escala" valor={filtro} aoMudar={(f) => { location.hash = f === 'todas' ? 'escala' : 'escala/' + f }}
-            opcoes={[{ id: 'todas', nome: 'Todas', n: resolvida.length }, { id: 'pendencias', nome: 'Pendências', n: pendencias }]} />
+            opcoes={[{ id: 'todas', nome: 'Todas', n: resolvida.length }, { id: 'hoje', nome: 'Na obra hoje', n: resolvida.filter((r) => ativoNoPeriodo(r.linha, hoje, hoje)).length }, { id: 'pendencias', nome: 'Pendências', n: pendencias }]} />
         </div>
         {alvo.length > 0 && (
           <form className="lote" onSubmit={(e) => {
@@ -83,9 +89,10 @@ export function Escala({ parametro }: { parametro: string }) {
             </table>
           </div>
         ) : resolvida.length === 0 ? (
-          <Vazio titulo="A escala está vazia."><p>Cole as matrículas direto do Excel ou busque pelo nome.</p><button type="button" className="botao principal" onClick={() => setAdicionando(true)}>Adicionar pessoas</button></Vazio>
+          <Vazio titulo="A escala está vazia."><p>Importe a escala semanal em Excel, cole as matrículas ou busque pelo nome.</p><button type="button" className="botao principal" onClick={() => setAdicionando(true)}>Adicionar pessoas</button></Vazio>
         ) : <Vazio titulo={filtro === 'pendencias' && !busca ? 'Nenhuma pendência. Todas as linhas entram no histograma.' : 'Nada encontrado com essa busca.'} />}
       </section>
+      {exportando && <ExportarEscala aoFechar={() => setExportando(false)} />}
       {adicionando && <Adicionar aoFechar={() => setAdicionando(false)} />}
     </>
   )

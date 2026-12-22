@@ -52,6 +52,10 @@ function lerAba(nome: string, xml: string, textos: string[]): Aba {
     else v = Number(bruto)
     grade.por(l, c, v)
   }
+  for (const m of xml.matchAll(/<mergeCell\b([^>]*)>/g)) {
+    const [a, b] = (atributo(m[1], 'ref') ?? '').split(':')
+    if (a && b) grade.aba.mescladas.push([...coordenada(a), ...coordenada(b)])
+  }
   return grade.aba
 }
 
@@ -84,4 +88,28 @@ export function lerPasta(conteudo: Uint8Array, abrir: (nome: string) => boolean)
   }
   const textos = [...semPrefixo(indice['xl/sharedStrings.xml']).matchAll(/<si\b[^>]*?(?:\/>|>([\s\S]*?)<\/si>)/g)].map((m) => juntarTextos(m[1] ?? ''))
   return escolhidas.map((a) => lerAba(a.nome, semPrefixo(partes[a.arquivo]), textos))
+}
+
+/** Primeira imagem de uma aba (.xlsx), como endereço de dados. Serve para reaproveitar o logotipo do modelo. */
+export function lerImagem(conteudo: Uint8Array, nomeAba: (nome: string) => boolean): string | null {
+  try {
+    const xmls = unzipSync(conteudo, { filter: (f) => /\.(xml|rels)$/.test(f.name) && /workbook|_rels/.test(f.name) })
+    const ler = (n: string) => (xmls[n] ? strFromU8(xmls[n]) : '')
+    const alvos = (rels: string, tipo: string) =>
+      [...ler(rels).matchAll(/<Relationship\b([^>]*)>/g)]
+        .filter((m) => (atributo(m[1], 'Type') ?? '').endsWith('/' + tipo))
+        .map((m) => (atributo(m[1], 'Target') ?? '').replace(/^\.\.\//, 'xl/').replace(/^\//, ''))
+    const folha = [...ler('xl/workbook.xml').matchAll(/<sheet\b([^>]*)>/g)].find((m) => nomeAba(atributo(m[1], 'name') ?? ''))
+    if (!folha) return null
+    const arquivo = lerDestinos(ler('xl/_rels/workbook.xml.rels')).get(atributo(folha[1], '\\w+:id') ?? '')?.split('/').at(-1)
+    const desenho = alvos(`xl/worksheets/_rels/${arquivo}.rels`, 'drawing')[0]?.split('/').at(-1)
+    const imagem = alvos(`xl/drawings/_rels/${desenho}.rels`, 'image')[0]
+    const tipo = imagem?.match(/\.(png|jpe?g)$/i)?.[1].toLowerCase().replace('jpg', 'jpeg')
+    if (!imagem || !tipo) return null
+    const bytes = unzipSync(conteudo, { filter: (f) => f.name === imagem && f.originalSize < 400_000 })[imagem]
+    if (!bytes) return null
+    let binario = ''
+    for (const b of bytes) binario += String.fromCharCode(b)
+    return `data:image/${tipo};base64,${btoa(binario)}`
+  } catch { return null }
 }

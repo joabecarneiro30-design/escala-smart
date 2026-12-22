@@ -26,6 +26,9 @@ export interface LinhaEscala {
   obs: string
 }
 
+/** Textos do topo da escala impressa. */
+export interface CabecalhoEscala { os: string; titulo: string; planejamento: string }
+
 export interface Obra {
   id: string
   nome: string
@@ -36,6 +39,7 @@ export interface Obra {
   quantidades: Record<string, Record<string, number>>
   depara: DePara[]
   escala: LinhaEscala[]
+  cabecalho?: CabecalhoEscala
 }
 
 export interface Turno { letra: string; entrada: string; saida: string }
@@ -48,6 +52,8 @@ export interface Dados {
   turnos: Turno[]
   ultimoBackup: string | null
   demonstracao: boolean
+  /** Imagem do topo da escala, copiada do modelo importado. Fica só no navegador. */
+  logo?: string
 }
 
 export type Situacao = 'OK' | 'NÃO CADASTRADO' | 'DUPLICADO' | 'SEM CORRESPONDÊNCIA'

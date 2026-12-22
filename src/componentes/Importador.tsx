@@ -7,11 +7,12 @@ import { dataLonga, numero, plural } from '../dominio/formato'
 import type { Obra } from '../dominio/tipos'
 import { useLoja } from '../estado/loja'
 import { Janela } from './base'
+import { ConferenciaEscala } from './EscalaArquivo'
 
 const TIPOS = '.xlsb,.xlsx,.xlsm'
 
-/** `area`: quadro para arrastar o arquivo. `botao`: só o botão, para a barra de uma tela. */
-export function Importador({ forma = 'area' }: { forma?: 'area' | 'botao' }) {
+/** Sem `botao`: quadro para arrastar qualquer arquivo. Com `botao`: só o botão, para a barra de uma tela. */
+export function Importador({ botao }: { botao?: 'precificacao' | 'escala' }) {
   const { dados, avisar } = useLoja()
   const entrada = useRef<HTMLInputElement>(null)
   const [lendo, setLendo] = useState(false)
@@ -24,10 +25,13 @@ export function Importador({ forma = 'area' }: { forma?: 'area' | 'botao' }) {
     setErro(''); setLendo(true)
     await new Promise((ok) => setTimeout(ok, 30)) // deixa a tela mostrar "Lendo"
     try {
-      setR(lerPlanilha(await arquivo.arrayBuffer(), arquivo.name))
+      const x = lerPlanilha(await arquivo.arrayBuffer(), arquivo.name)
+      if (botao === 'escala' && !x.escala) throw new ErroPlanilha('Este arquivo não tem uma aba ESCALA com matrículas preenchidas.')
+      if (botao === 'precificacao' && !x.obra) throw new ErroPlanilha('Este arquivo não tem precificação. Se for uma escala, importe na tela Escala.')
+      setR(x)
     } catch (e) {
       const m = e instanceof ErroPlanilha ? e.message : 'Não consegui ler este arquivo. Confira se é o arquivo certo.'
-      if (forma === 'botao') avisar(m, true)
+      if (botao) avisar(m, true)
       else setErro(m)
     }
     setLendo(false)
@@ -35,21 +39,23 @@ export function Importador({ forma = 'area' }: { forma?: 'area' | 'botao' }) {
   }
   const campo = <input ref={entrada} type="file" accept={TIPOS} hidden onChange={(e) => void ler(e.target.files?.[0])} />
   const escolher = () => entrada.current?.click()
+  const base = dados.demonstracao && botao !== 'escala' ? dadosVazios() : dados
+  const soEscala = r?.escala && base.obras.length > 0 && (botao === 'escala' || !r.obra)
   return (
     <>
-      {forma === 'botao' ? (
-        <button type="button" className="botao principal" disabled={lendo} onClick={escolher}><FileUp size={17} />{lendo ? 'Lendo arquivo…' : 'Importar precificação'}</button>
+      {botao ? (
+        <button type="button" className={botao === 'escala' ? 'botao' : 'botao principal'} disabled={lendo} onClick={escolher}><FileUp size={17} />{lendo ? 'Lendo arquivo…' : botao === 'escala' ? 'Importar escala' : 'Importar precificação'}</button>
       ) : (
         <div className={arrastando ? 'soltar ativo' : 'soltar'} onDragOver={(e) => { e.preventDefault(); setArrastando(true) }} onDragLeave={() => setArrastando(false)}
           onDrop={(e) => { e.preventDefault(); setArrastando(false); void ler(e.dataTransfer.files[0]) }}>
           <FileSpreadsheet size={30} aria-hidden />
-          <p><b>Arraste o arquivo do Excel para cá</b><br />Precificação (.xlsb), planilha de escala e histograma, ou lista com matrícula, nome e função.</p>
+          <p><b>Arraste o arquivo do Excel para cá</b><br />Precificação (.xlsb), escala semanal, planilha de escala e histograma, ou lista com matrícula, nome e função.</p>
           <button type="button" className="botao principal" disabled={lendo} onClick={escolher}>{lendo ? 'Lendo arquivo…' : 'Escolher arquivo'}</button>
         </div>
       )}
       {campo}
       {erro && <p className="alerta" role="alert">{erro}</p>}
-      {r && <Conferencia key={dados.obraAtualId} r={r} aoFechar={() => setR(null)} />}
+      {r && (soEscala ? <ConferenciaEscala r={r} base={base} aoFechar={() => setR(null)} /> : <Conferencia key={dados.obraAtualId} r={r} aoFechar={() => setR(null)} />)}
     </>
   )
 }
@@ -93,7 +99,7 @@ function Conferencia({ r, aoFechar }: { r: ResultadoImportacao; aoFechar: () => 
       obraAtualId = pronta.id
     }
     aoFechar()
-    substituir({ ...base, efetivo, obras, obraAtualId }, ehPreco ? 'Precificação importada.' : 'Planilha importada.')
+    substituir({ ...base, efetivo, obras, obraAtualId, logo: r.logo ?? base.logo }, ehPreco ? 'Precificação importada.' : 'Planilha importada.')
     definirRef({ tipo: 'pico' })
     location.hash = pronta ? 'painel' : 'efetivo'
   }

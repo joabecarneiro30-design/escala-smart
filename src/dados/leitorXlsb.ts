@@ -4,7 +4,7 @@ import { novaGrade, type Aba, type Valor } from './grade'
  * Formato binário do Excel (.xlsb, especificação MS-XLSB). O arquivo é uma sequência de
  * registros: tipo, tamanho e conteúdo. Aqui só interessam nomes de aba, textos e células.
  */
-const TIPO = { LINHA: 0, TEXTO: 19, ABA: 156 }
+const TIPO = { LINHA: 0, TEXTO: 19, ABA: 156, MESCLA: 176 }
 
 interface Registro { tipo: number; inicio: number; fim: number }
 
@@ -73,6 +73,11 @@ export function lerAbaBinaria(nome: string, b: Uint8Array, textos: string[]): Ab
   let coluna = 0
   for (const r of registros(b)) {
     if (r.tipo === TIPO.LINHA) { linha = v.getUint32(r.inicio, true) + 1; coluna = 0; continue }
+    if (r.tipo === TIPO.MESCLA) {
+      const n = (i: number) => v.getUint32(r.inicio + i * 4, true) + 1
+      grade.aba.mescladas.push([n(0), n(2), n(1), n(3)])
+      continue
+    }
     // 1 a 11 e 62 trazem a coluna; 12 a 18 são as versões curtas, sempre a coluna seguinte.
     const curta = r.tipo >= 12 && r.tipo <= 18
     if (!curta && !(r.tipo >= 1 && r.tipo <= 11) && r.tipo !== 62) continue

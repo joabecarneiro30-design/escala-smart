@@ -1,6 +1,9 @@
 import { expect, it } from 'vitest'
 import { zipSync, strToU8 } from 'fflate'
 import { aproveitarDePara, atualizarObra, compararRevisao, mesclarEfetivo, numeroDaObra, sugerirDePara } from '../dominio/obra'
+import { aplicarEscala } from '../dominio/escala'
+import { indexarEfetivo, resolverEscala } from '../dominio/calculo'
+import { gerarEscala } from './exportarEscala'
 import { dadosDeDemonstracao } from './demonstracao'
 import { gerarPlanilha } from './exportarPlanilha'
 import { ErroPlanilha, lerPlanilha } from './importarPlanilha'
@@ -105,4 +108,29 @@ it('mostra o que muda entre revisões e reconhece o número da obra', () => {
   const d = compararRevisao(lerPlanilha(modelo(4)).obra!, lerPlanilha(modelo(9)).obra!)
   expect(d).toEqual({ etapasNovas: [], etapasRemovidas: [], datas: [], quantidades: [{ funcao: 'Montador', etapa: 'Preparação', antes: 4, depois: 9 }] })
   expect(['Nº81 - Píer', 'N 81 x', 'N82 - Parada', 'Nova obra 5'].map((nome) => numeroDaObra({ nome }))).toEqual(['81', '81', '82', null])
+})
+
+it('escala do dia no modelo semanal volta com equipes mescladas, título e data', async () => {
+  const d = dadosDeDemonstracao()
+  const o = d.obras[0]
+  o.escala = o.escala.slice(0, 6).map((l, i) => ({ ...l, de: '', ate: i === 5 ? '2027-03-01' : '', os: '100.01', obs: i === 0 ? 'SUPERVISÃO' : 'EQUIPE A' }))
+  const x = await gerarEscala(d, resolverEscala(o, indexarEfetivo(d.efetivo)), '2027-03-15', { os: '100.01', titulo: 'OBRA', planejamento: 'FULANO' })
+  const r = lerPlanilha(x)
+  expect([r.origem, r.obra, r.escala!.data, r.escala!.cabecalho]).toEqual(['escala', null, '2027-03-15', { os: '100.01', titulo: 'OBRA', planejamento: 'FULANO' }])
+  expect(r.escala!.linhas.map(({ id: _, ...l }) => l)).toEqual(o.escala.slice(0, 5).map(({ id: _, ...l }) => l))
+  expect(r.escala!.pessoas[0]).toEqual({ mat: d.efetivo[0].mat, nome: d.efetivo[0].nome, funcao: d.efetivo[0].funcao })
+})
+
+it('escala nova guarda o histórico de quem entra e de quem sai', () => {
+  const l = (mat: string, extra = {}) => ({ id: mat, mat, letra: 'ADM', entrada: '06:30', saida: '16:00', de: '', ate: '', os: '', obs: '', ...extra })
+  const atual = [l('1'), l('2'), l('3', { de: '2027-01-20' }), l('4', { ate: '2027-01-05' }), l('5', { de: '2027-01-10' })]
+  const arquivo = [l('6'), l('1', { letra: 'B' }), l('4'), l('6')]
+  const r = aplicarEscala(atual, arquivo, { vigencia: '2027-01-10', encerrarAusentes: true })
+  expect([r.entram, r.saem, r.mudam, r.repetidas]).toEqual([['6', '4'], ['2', '5'], ['1'], ['6']])
+  expect(r.escala.map((x) => [x.mat, x.letra, x.de, x.ate])).toEqual([
+    ['6', 'ADM', '2027-01-10', ''], ['1', 'B', '', ''], ['4', 'ADM', '2027-01-10', ''], // 4 voltou
+    ['2', 'ADM', '', '2027-01-09'], ['3', 'ADM', '2027-01-20', ''], ['4', 'ADM', '', '2027-01-05'],
+  ])
+  expect(aplicarEscala(r.escala, arquivo, { vigencia: '2027-01-10', encerrarAusentes: true })).toMatchObject({ entram: [], saem: [], mudam: [], iguais: 3 })
+  expect(aplicarEscala(atual, [], { vigencia: '', encerrarAusentes: false }).escala).toEqual(atual)
 })

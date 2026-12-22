@@ -2,6 +2,7 @@ import type { Cell, Worksheet } from 'exceljs'
 import {
   calcularMatriz, comparar, indexarEfetivo, resolverEscala, totalizar,
 } from '../dominio/calculo'
+import { cabecalhoPadrao, desenharEscala } from './exportarEscala'
 import type { Dados, Obra, Referencia } from '../dominio/tipos'
 import { descreverReferencia, rotuloStatus } from '../dominio/formato'
 
@@ -37,23 +38,9 @@ export async function gerarPlanilha(dados: Dados, obra: Obra, ref: Referencia): 
   const nomeQqp = new Map(obra.funcoes.map((f) => [f.id, f.nome]))
   const sub = [obra.contrato && `CT ${obra.contrato}`, obra.nome].filter(Boolean).join(' - ')
 
-  const e = wb.addWorksheet('ESCALA', { views: [{ state: 'frozen', ySplit: 5 }], pageSetup: { orientation: 'landscape', fitToPage: true, fitToHeight: 0, paperSize: 9 } })
-  titulo(e, 'ESCALA DE TRABALHO', sub)
-  cabecalho(e, 4, ['MAT.', 'NOME', 'FUNÇÃO', 'LETRA', 'HORÁRIO', '', 'DE', 'ATÉ', 'OS', 'OBSERVAÇÕES', 'FUNÇÃO QQP'])
-  cabecalho(e, 5, ['', '', '', '', 'INICIO', 'TERMINO', 'DE', 'ATÉ', 'OS', '', ''])
-  e.mergeCells('E4:F4')
-  resolvida.forEach((r, i) => {
-    const l = e.getRow(6 + i)
-    l.values = [
-      Number(r.linha.mat), r.pessoa?.nome ?? 'CADASTRAR', r.pessoa?.funcao ?? 'CADASTRAR', r.linha.letra,
-      r.linha.entrada, r.linha.saida, dataExcel(r.linha.de), dataExcel(r.linha.ate), r.linha.os, r.linha.obs,
-      r.qqpId ? nomeQqp.get(r.qqpId)! : r.situacao,
-    ]
-    for (let c = 1; c <= 11; c++) contornar(l.getCell(c))
-    l.getCell(7).numFmt = l.getCell(8).numFmt = 'dd/mm/yyyy'
-    if (!r.qqpId) l.getCell(11).fill = fundo(COR.falta)
-  })
-  ;[10, 40, 34, 11, 10, 10, 12, 12, 12, 28, 40].forEach((w, i) => { e.getColumn(i + 1).width = w })
+  const hoje = new Date().toLocaleDateString('sv-SE')
+  const dia = ref.tipo === 'dia' ? ref.dia : matriz.dias.includes(hoje) ? hoje : matriz.dias[0] ?? hoje
+  desenharEscala(wb, resolvida, dados.logo, { dia, cabecalho: cabecalhoPadrao(obra), completa: nomeQqp })
 
   const h = wb.addWorksheet('HISTOGRAMA QQP', { views: [{ state: 'frozen', ySplit: 4, xSplit: 1 }], pageSetup: { orientation: 'landscape', fitToPage: true, fitToHeight: 0, paperSize: 9 } })
   titulo(h, 'HISTOGRAMA DE EFETIVO: PRECIFICADO x REAL', `${sub} | ${descreverReferencia(obra, ref)}`)

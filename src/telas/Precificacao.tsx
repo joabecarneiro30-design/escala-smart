@@ -35,7 +35,7 @@ export function Precificacao() {
       <Cabecalho titulo="Precificação" apoio="Quantas pessoas de cada função foram vendidas em cada etapa. Etapas que se cruzam no calendário são somadas no dia.">
         <button type="button" className="botao" onClick={novaFuncao}><Plus size={17} />Criar função</button>
         <button type="button" className="botao" onClick={novaEtapa}><Plus size={17} />Criar etapa</button>
-        <Importador forma="botao" />
+        <Importador botao="precificacao" />
       </Cabecalho>
       <section className="folha">
         <div className="barra">

@@ -6,11 +6,14 @@ export interface Aba {
   colunas: number
   /** Linha e coluna começam em 1, como no Excel. */
   valor(linha: number, coluna: number): Valor
+  /** Áreas mescladas: linha e coluna de início e de fim. */
+  mescladas: Mescla[]
 }
+export type Mescla = [l1: number, c1: number, l2: number, c2: number]
 
 export function novaGrade(nome: string) {
   const celulas = new Map<number, Map<number, Valor>>()
-  const aba: Aba = { nome, linhas: 0, colunas: 0, valor: (l, c) => celulas.get(l)?.get(c) ?? null }
+  const aba: Aba = { nome, linhas: 0, colunas: 0, mescladas: [], valor: (l, c) => celulas.get(l)?.get(c) ?? null }
   return {
     aba,
     por(l: number, c: number, v: Valor) {

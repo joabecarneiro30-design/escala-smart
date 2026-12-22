@@ -44,13 +44,14 @@ export function atualizarObra(atual: Obra, nova: Obra, manterEscala: boolean): O
     ...nova, id: atual.id,
     depara: [...depara, ...jaResolvido.values()],
     escala: manterEscala ? atual.escala : nova.escala,
+    cabecalho: nova.cabecalho ?? atual.cabecalho,
   }
 }
 
 /** Leva o de-para de uma obra para outra, ligando as funções QQP pelo nome. */
 export function aproveitarDePara(nova: Obra, modelo: Obra | undefined): Obra {
   if (!modelo) return nova
-  return { ...atualizarObra({ ...modelo, escala: [] }, nova, true), id: nova.id }
+  return { ...atualizarObra({ ...modelo, escala: [], cabecalho: undefined }, nova, true), id: nova.id }
 }
 
 const NIVEL = /\s+(I{1,3}|IV|VI{0,3}|JR|SR|PL|JUNIOR|PLENO|SENIOR|TRAINEE)$/
